@@ -1,8 +1,13 @@
-import type { Metadata, Viewport } from 'next';
+import type { MetadataRoute } from 'next';
 
-export const metadata: Metadata = { title: 'Fridge Tracker' };
-export const viewport: Viewport = { themeColor: '#16a34a' };
-
-export default function Manifest() {
-  return null;
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: 'Fridge Tracker',
+    short_name: 'Fridge',
+    start_url: '/',
+    display: 'standalone',
+    background_color: '#f8fafc',
+    theme_color: '#16a34a',
+    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+  };
 }
