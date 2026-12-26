@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { OWNER_ID } from '@/lib/useUser';
 import type { Item } from '@/lib/types';
 import { computeLife, rawProteinWarning } from '@/lib/shelfLife';
 
@@ -22,7 +23,8 @@ export default function ItemCard({ item, onSaved }: { item: Item; onSaved: () =>
 
   async function setStatus(status: 'used' | 'tossed') {
     setBusy(true);
-    await supabase.from('items').update({ status, removed_date: todayISO() }).eq('id', item.id);
+    await supabase.from('items').update({ status, removed_date: todayISO() })
+      .eq('id', item.id).eq('user_id', OWNER_ID);
     setBusy(false);
     onSaved();
   }
@@ -30,7 +32,8 @@ export default function ItemCard({ item, onSaved }: { item: Item; onSaved: () =>
   async function halfLeft() {
     const q = Math.round(((item.quantity ?? 1) * 0.5) * 100) / 100;
     setBusy(true);
-    await supabase.from('items').update({ quantity: q }).eq('id', item.id);
+    await supabase.from('items').update({ quantity: q })
+      .eq('id', item.id).eq('user_id', OWNER_ID);
     setBusy(false);
     onSaved();
   }
@@ -116,9 +119,10 @@ function EditForm({ item, onDone }: { item: Item; onDone: () => void }) {
       shelf_life_min: f.shelf_life_min === '' ? null : Number(f.shelf_life_min),
       shelf_life_max: f.shelf_life_max === '' ? null : Number(f.shelf_life_max),
     };
-    await supabase.from('items').update(patch).eq('id', item.id);
+    await supabase.from('items').update(patch)
+      .eq('id', item.id).eq('user_id', OWNER_ID);
     await supabase.from('templates').upsert({
-      user_id: item.user_id,
+      user_id: OWNER_ID,
       name: patch.name,
       category: patch.category,
       unit: patch.unit,

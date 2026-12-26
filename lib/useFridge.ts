@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
+import { OWNER_ID } from './useUser';
 
 export interface Fridge {
   id: string;
@@ -23,6 +24,7 @@ export function useFridge(userId: string | null) {
     const { data } = await supabase
       .from('fridges')
       .select('id,name')
+      .eq('user_id', OWNER_ID)
       .order('created_at');
 
     let list = (data ?? []) as Fridge[];
@@ -30,7 +32,7 @@ export function useFridge(userId: string | null) {
     if (list.length === 0) {
       const { data: created } = await supabase
         .from('fridges')
-        .insert({ user_id: userId, name: 'Home' })
+        .insert({ user_id: OWNER_ID, name: 'Home' })
         .select('id,name');
 
       list = (created ?? []) as Fridge[];
@@ -59,7 +61,7 @@ export function useFridge(userId: string | null) {
 
     const { data } = await supabase
       .from('fridges')
-      .insert({ user_id: userId, name: name.trim() })
+      .insert({ user_id: OWNER_ID, name: name.trim() })
       .select('id,name')
       .single();
 

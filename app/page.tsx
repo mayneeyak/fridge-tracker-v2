@@ -1,9 +1,8 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { useUser } from '@/lib/useUser';
+import { OWNER_ID, useUser } from '@/lib/useUser';
 import { computeLife } from '@/lib/shelfLife';
 import type { Item } from '@/lib/types';
 import ItemCard from '@/components/ItemCard';
@@ -11,16 +10,11 @@ import FridgeSwitcher from '@/components/FridgeSwitcher';
 
 export default function Home() {
   const { userId, loading } = useUser();
-  const router = useRouter();
   const [items, setItems] = useState<Item[] | null>(null);
   const [activeFridge, setActiveFridge] = useState<string | null>(null);
   const [fkCount, setFkCount] = useState<number | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [seedError, setSeedError] = useState('');
-
-  useEffect(() => {
-    if (!loading && !userId) router.replace('/login');
-  }, [loading, userId, router]);
 
   useEffect(() => {
     const read = () => setActiveFridge(localStorage.getItem('activeFridge'));
@@ -34,6 +28,7 @@ export default function Home() {
     if (!userId) return;
     const fridgeId = localStorage.getItem('activeFridge');
     let q = supabase.from('items').select('*').eq('status', 'active')
+      .eq('user_id', OWNER_ID)
       .order('created_at', { ascending: false });
     if (fridgeId) q = q.eq('fridge_id', fridgeId);
     const { data } = await q;
@@ -51,10 +46,8 @@ export default function Home() {
   async function seed() {
     setSeeding(true); setSeedError('');
     try {
-      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch('/api/seed', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Import failed');

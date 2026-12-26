@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { useUser } from '@/lib/useUser';
+import { OWNER_ID, useUser } from '@/lib/useUser';
 import type { CatalogEntry } from '@/lib/types';
 import { todayISO } from '@/components/ItemCard';
 
@@ -15,7 +15,7 @@ const defaultLocation = (category: string | null): string => {
 };
 
 export default function AddPage() {
-  const { userId, loading } = useUser();
+  const { userId } = useUser();
   const router = useRouter();
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [quick, setQuick] = useState<CatalogEntry[]>([]);
@@ -37,15 +37,12 @@ export default function AddPage() {
       source: c.source,
     }));
 
-  useEffect(() => {
-    if (!loading && !userId) router.replace('/login');
-  }, [loading, userId, router]);
-
   const loadCatalog = useCallback(async () => {
     if (!userId) return;
     const [fk, tpl] = await Promise.all([
       supabase.from('foodkeeper').select('*').order('name').limit(3000),
-      supabase.from('templates').select('*').order('updated_at', { ascending: false }).limit(200),
+      supabase.from('templates').select('*').eq('user_id', OWNER_ID)
+        .order('updated_at', { ascending: false }).limit(200),
     ]);
     const fkList = (fk.data ?? []).map((r: any) => ({ ...r, source: 'USDA FoodKeeper' })) as CatalogEntry[];
     const tplList = (tpl.data ?? []).map((r: any) => ({ ...r, source: r.source || 'Your estimate' })) as CatalogEntry[];
@@ -68,7 +65,7 @@ export default function AddPage() {
     if (!f.name.trim()) { setMsg('Type a name first.'); return; }
     setBusy(true); setMsg('');
     const { error } = await supabase.from('items').insert({
-      user_id: userId,
+      user_id: OWNER_ID,
       fridge_id: localStorage.getItem('activeFridge'),
       name: f.name.trim(), category: f.category || null,
       quantity: Number(f.quantity) || null, unit: f.unit || null,
@@ -81,7 +78,7 @@ export default function AddPage() {
     });
     if (error) { setMsg('Save failed: ' + error.message); setBusy(false); return; }
     await supabase.from('templates').upsert({
-      user_id: userId, name: f.name.trim(), category: f.category || null,
+      user_id: OWNER_ID, name: f.name.trim(), category: f.category || null,
       unit: f.unit || null, location: f.location,
       shelf_life_min: f.shelf_life_min === '' ? null : Number(f.shelf_life_min),
       shelf_life_max: f.shelf_life_max === '' ? null : Number(f.shelf_life_max),
@@ -95,7 +92,7 @@ export default function AddPage() {
   async function quickAdd(c: CatalogEntry) {
     if (!userId) return;
     await supabase.from('items').insert({
-      user_id: userId,
+      user_id: OWNER_ID,
       fridge_id: localStorage.getItem('activeFridge'),
       name: c.name, category: c.category ?? null,
       quantity: 1, unit: c.unit ?? 'each', purchase_date: todayISO(),
