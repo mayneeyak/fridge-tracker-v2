@@ -2,6 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-:html,
-body { min-height: 100%; }
-body { margin: 0; }
+@layer base {
+  input, select, textarea { font-size: 16px; }
+}
