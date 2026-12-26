@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-const USDA_URL =
-  'https://www.fsis.usda.gov/shared/data/EN/foodkeeper.json';
+const USDA_URL = 'https://www.fsis.usda.gov/shared/data/EN/foodkeeper.json';
+const FOODKEEPER_MIRROR_URL =
+  'https://raw.githubusercontent.com/Mealventory/ai-services/03d5ce64689d0f6e25ebec8d95bc05c9549fd5be/data/foodkeeper.json';
 
 function pickNum(
   row: Record<string, any>,
@@ -48,25 +49,27 @@ function pickName(
   return null;
 }
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
     const supabaseUrl =
       process.env.NEXT_PUBLIC_SUPABASE_URL;
 
-    const supabaseAnonKey =
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const serviceRoleKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    if (!supabaseUrl || !supabaseAnonKey) {
+    if (!supabaseUrl || !serviceRoleKey) {
       return NextResponse.json(
-        { error: 'Supabase environment variables are missing.' },
+        {
+          error:
+            'NEXT_PUBLIC_SUPABASE_URL and the server-only SUPABASE_SERVICE_ROLE_KEY must be configured.',
+        },
         { status: 500 }
       );
     }
 
     const supabase = createClient(
       supabaseUrl,
-      process.env.SUPABASE_SERVICE_ROLE_KEY ??
-        supabaseAnonKey,
+      serviceRoleKey,
       {
         auth: {
           persistSession: false,
@@ -74,23 +77,39 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    const response = await fetch(USDA_URL, {
-      cache: 'no-store',
-    });
-
-    if (!response.ok) {
-      return NextResponse.json(
-        {
-          error:
-            'USDA URL returned ' +
-            response.status +
-            '. The dataset link may have moved.',
-        },
-        { status: 502 }
-      );
+    let json: unknown;
+    let primaryError = '';
+    try {
+      const response = await fetch(USDA_URL, {
+        cache: 'no-store',
+      });
+      if (response.ok) {
+        json = await response.json();
+      } else {
+        primaryError = `USDA URL returned ${response.status}.`;
+      }
+    } catch (error) {
+      primaryError =
+        error instanceof Error ? error.message : String(error);
     }
 
-    const json = await response.json();
+    if (json === undefined) {
+      const fallback = await fetch(FOODKEEPER_MIRROR_URL, {
+        cache: 'no-store',
+      });
+      if (!fallback.ok) {
+        return NextResponse.json(
+          {
+            error:
+              primaryError +
+              ` FoodKeeper fallback returned ${fallback.status}.`,
+          },
+          { status: 502 }
+        );
+      }
+      json = await fallback.json();
+    }
+
     const rows: Record<string, any>[] = [];
 
     function visit(node: any): void {
@@ -112,38 +131,28 @@ export async function POST(request: NextRequest) {
 
     visit(json);
 
-    const { error: deleteError } = await supabase
-      .from('foodkeeper')
-      .delete()
-      .neq('id', -1);
-
-    if (deleteError) {
-      return NextResponse.json(
-        {
-          error:
-            'Could not clear the old FoodKeeper data: ' +
-            deleteError.message,
-        },
-        { status: 500 }
-      );
-    }
-
     const batch: Record<string, any>[] = [];
     const seen = new Set<string>();
     let skipped = 0;
 
     for (const row of rows) {
       const name = pickName(row);
+      const zones =
+        row.zones && typeof row.zones === 'object'
+          ? row.zones
+          : {};
+      const shelfLifeZone =
+        zones.fridge ?? zones.pantry ?? zones.freezer;
 
       const shelfLifeMin = pickNum(
         row,
         /shelf.*min|min.*shelf/i
-      );
+      ) ?? pickNum(shelfLifeZone, /^min(?:_days)?$/i);
 
       const shelfLifeMax = pickNum(
         row,
         /shelf.*max|max.*shelf/i
-      );
+      ) ?? pickNum(shelfLifeZone, /^max(?:_days)?$/i);
 
       if (name === null || shelfLifeMin === null) {
         skipped += 1;
@@ -164,6 +173,7 @@ export async function POST(request: NextRequest) {
         category:
           row.Category ??
           row.category ??
+          row.matched_food ??
           null,
         shelf_life_min: shelfLifeMin,
         shelf_life_max:
@@ -178,6 +188,40 @@ export async function POST(request: NextRequest) {
         ),
         source: 'USDA FoodKeeper',
       });
+    }
+
+    if (batch.length < 50) {
+      const sampleFields = rows[0]
+        ? Object.keys(rows[0]).join(', ')
+        : 'No rows found';
+
+      return NextResponse.json(
+        {
+          error:
+            'Parsed only ' +
+            batch.length +
+            ' items. First row fields: ' +
+            sampleFields +
+            '. Existing FoodKeeper data was not changed.',
+        },
+        { status: 422 }
+      );
+    }
+
+    const { error: deleteError } = await supabase
+      .from('foodkeeper')
+      .delete()
+      .neq('id', -1);
+
+    if (deleteError) {
+      return NextResponse.json(
+        {
+          error:
+            'Could not clear the old FoodKeeper data: ' +
+            deleteError.message,
+        },
+        { status: 500 }
+      );
     }
 
     for (let index = 0; index < batch.length; index += 500) {
@@ -195,24 +239,6 @@ export async function POST(request: NextRequest) {
           { status: 500 }
         );
       }
-    }
-
-    if (batch.length < 50) {
-      const sampleFields = rows[0]
-        ? Object.keys(rows[0]).join(', ')
-        : 'No rows found';
-
-      return NextResponse.json(
-        {
-          error:
-            'Parsed only ' +
-            batch.length +
-            ' items. First row fields: ' +
-            sampleFields +
-            '. Send these field names to your developer.',
-        },
-        { status: 422 }
-      );
     }
 
     return NextResponse.json({
