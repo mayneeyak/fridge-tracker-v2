@@ -52,7 +52,7 @@ export default function AddPage() {
     const merged = new Map<string, CatalogEntry>();
     fkList.forEach((c) => merged.set(c.name.toLowerCase(), c));
     tplList.forEach((c) => merged.set(c.name.toLowerCase(), c));
-    setCatalog([...merged.values()]);
+    setCatalog(Array.from(merged.values()));
     setQuick(tplList.slice(0, 12));
   }, [userId]);
 
